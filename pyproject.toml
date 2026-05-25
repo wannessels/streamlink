@@ -78,6 +78,9 @@ decompress = [
   "urllib3[brotli     ] >=2.0.0,<3 ; python_version>='3.14'",
   "urllib3[brotli,zstd] >=2.0.0,<3 ; python_version<'3.14'",
 ]
+s3 = [
+  "boto3 >=1.20.0",
+]
 
 [project.urls]
 Homepage = "https://github.com/streamlink/streamlink"
@@ -103,8 +106,10 @@ test = [
   "pytest-trio",
   "requests-mock",
   # other
+  "boto3 >=1.20.0",
   "coverage[toml]",
   "freezegun >=1.5.0",
+  "moto[s3] >=5.0.0",
 ]
 lint = [
   "ruff ==0.15.13",

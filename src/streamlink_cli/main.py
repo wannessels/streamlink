@@ -40,7 +40,8 @@ from streamlink_cli.constants import (
     STREAM_SYNONYMS,
 )
 from streamlink_cli.exceptions import StreamlinkCLIError
-from streamlink_cli.output import FileOutput, HTTPOutput, PlayerOutput
+from streamlink_cli.output import FileOutput, HTTPOutput, PlayerOutput, S3Output
+from streamlink_cli.output.s3 import S3UploadError
 from streamlink_cli.show_matchers import show_matchers
 from streamlink_cli.streamrunner import StreamRunner
 from streamlink_cli.utils import Formatter, datetime
@@ -61,7 +62,7 @@ QUIET_OPTIONS = ("json", "stream_url", "quiet")
 
 args: argparse.Namespace = None  # type: ignore[assignment, ty:invalid-assignment]
 console: ConsoleOutput = None  # type: ignore[assignment, ty:invalid-assignment]
-output: FileOutput | PlayerOutput = None  # type: ignore[assignment, ty:invalid-assignment]
+output: FileOutput | PlayerOutput | S3Output = None  # type: ignore[assignment, ty:invalid-assignment]
 stream_fd: StreamIO = None  # type: ignore[assignment, ty:invalid-assignment]
 streamlink: Streamlink = None  # type: ignore[assignment, ty:invalid-assignment]
 
@@ -80,9 +81,15 @@ def get_formatter(plugin: Plugin):
             "game": plugin.get_category,
             "title": plugin.get_title,
             "time": lambda: datetime.now(tz=LOCALTIMEZONE),
+            # {begin:FORMAT} resolves to the wall-clock time of the first received byte.
+            # It is evaluated lazily (formatter caches on first call), so it captures the
+            # moment output.open() fires — which is after open_stream() has pre-buffered
+            # real bytes — not the time of invocation or --retry-streams polling.
+            "begin": lambda: datetime.now(tz=LOCALTIMEZONE),
         },
         {
             "time": lambda dt, fmt: dt.strftime(fmt),
+            "begin": lambda dt, fmt: dt.strftime(fmt),
         },
     )
 
@@ -114,7 +121,7 @@ def check_file_output(path: Path, skip: bool, force: bool) -> Path:
     return realpath
 
 
-def create_output(formatter: Formatter) -> FileOutput | PlayerOutput:
+def create_output(formatter: Formatter) -> FileOutput | PlayerOutput | S3Output:
     """Decides where to write the stream.
 
     Depending on arguments it can be one of these:
@@ -122,8 +129,40 @@ def create_output(formatter: Formatter) -> FileOutput | PlayerOutput:
      - A subprocess' stdin pipe
      - A named pipe that the subprocess reads from
      - A regular file
+     - An S3 multipart upload
 
     """
+
+    if args.record_s3:
+        if args.output:
+            raise StreamlinkCLIError("The --record-s3 argument is incompatible with -o/--output")
+        if args.stdout:
+            raise StreamlinkCLIError("The --record-s3 argument is incompatible with -O/--stdout")
+        if args.record or args.record_and_pipe:
+            raise StreamlinkCLIError("The --record-s3 argument is incompatible with -r/--record and -R/--record-and-pipe")
+        if args.player:
+            raise StreamlinkCLIError("The --record-s3 argument is incompatible with --player")
+
+        try:
+            access_key, secret_key, region, endpoint = S3Output.resolve_credentials(
+                access_key_arg=args.s3_access_key,
+                secret_key_arg=args.s3_secret_key,
+                region_arg=args.s3_region,
+                endpoint_arg=args.s3_endpoint,
+            )
+        except S3UploadError as err:
+            raise StreamlinkCLIError(str(err)) from err
+
+        log.info(f"Writing stream to S3: {args.record_s3}")
+        return S3Output(
+            uri_template=args.record_s3,
+            formatter=formatter,
+            access_key=access_key,
+            secret_key=secret_key,
+            region=region,
+            endpoint=endpoint,
+            part_size=args.s3_part_size,
+        )
 
     if args.output:
         if args.stdout:
@@ -421,6 +460,8 @@ def output_stream(stream, formatter: Formatter):
     except OSError as err:
         if isinstance(output, PlayerOutput):
             raise StreamlinkCLIError(f"Failed to start player: {args.player} ({err})") from err
+        elif isinstance(output, S3Output):
+            raise StreamlinkCLIError(f"Failed to open S3 output: {err}") from err
         elif output.filename:
             raise StreamlinkCLIError(f"Failed to open output: {output.filename} ({err})") from err
         else:

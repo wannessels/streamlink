@@ -828,6 +828,82 @@ def build_parser():
         """,
     )
 
+    s3output = parser.add_argument_group("S3 output options")
+    s3output.add_argument(
+        "--record-s3",
+        metavar="S3URI",
+        help="""
+            Write stream data to an S3-compatible bucket using multipart upload.
+
+            The value must be an `s3://bucket/key` URI. The key supports the same metadata variables
+            as --output and --record, plus a `{begin:FORMAT}` variable that resolves to the
+            wall-clock timestamp of the first received byte (not the invocation time).
+
+            No S3 request is issued until streamlink receives the first byte from the stream, so
+            polling with --retry-streams leaves the bucket untouched when the channel is offline.
+
+            Credentials and endpoint are set via --s3-access-key / --s3-secret-key (or
+            AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY env vars) and --s3-endpoint / --s3-region.
+
+            Example:
+
+                %(prog)s --record-s3 "s3://mybucket/{author}-{begin:%%Y%%m%%d-%%H%%M%%S}.mkv" <URL> [STREAM]
+        """,
+    )
+    s3output.add_argument(
+        "--s3-endpoint",
+        metavar="URL",
+        help="""
+            Custom S3-compatible endpoint URL (e.g. for MinIO or other S3-compatible services).
+
+            When set, path-style addressing is used: `{endpoint}/{bucket}/{key}`.
+
+            Can also be set via the AWS_ENDPOINT_URL_S3 environment variable.
+        """,
+    )
+    s3output.add_argument(
+        "--s3-region",
+        metavar="REGION",
+        help="""
+            AWS region (e.g. `us-east-1`).
+
+            Required unless --s3-endpoint provides a full URL that implies the region.
+
+            Can also be set via the AWS_DEFAULT_REGION or AWS_REGION environment variables.
+        """,
+    )
+    s3output.add_argument(
+        "--s3-access-key",
+        metavar="KEY",
+        help="""
+            Access key ID.
+
+            Can also be set via the AWS_ACCESS_KEY_ID environment variable.
+        """,
+    )
+    s3output.add_argument(
+        "--s3-secret-key",
+        metavar="SECRET",
+        help="""
+            Secret access key.
+
+            Can also be set via the AWS_SECRET_ACCESS_KEY environment variable.
+        """,
+    )
+    s3output.add_argument(
+        "--s3-part-size",
+        metavar="BYTES",
+        type=int,
+        default=8 * 1024 * 1024,
+        help="""
+            Multipart upload part size in bytes. Minimum is 5 MiB (5242880); the default is 8 MiB (8388608).
+
+            Increase for very long streams (>10 GB) to stay within S3's 10,000-part limit.
+
+            Default is 8388608.
+        """,
+    )
+
     stream = parser.add_argument_group("Stream options")
     stream.add_argument(
         "--url",
