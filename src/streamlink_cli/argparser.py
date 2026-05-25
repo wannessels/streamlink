@@ -19,7 +19,6 @@ from streamlink.utils.times import hours_minutes_seconds_float
 from streamlink_cli.constants import STREAM_PASSTHROUGH
 from streamlink_cli.exceptions import StreamlinkCLIError
 from streamlink_cli.output.player import PlayerArgs, PlayerOutput
-from streamlink_cli.utils import find_default_player
 
 
 if TYPE_CHECKING:
@@ -504,7 +503,7 @@ def build_parser():
         "--player",
         metavar="PATH",
         type=Path,
-        default=find_default_player(),
+        default=None,
         help="""
             Set the player executable that will be launched (unless a different output method was chosen).
 

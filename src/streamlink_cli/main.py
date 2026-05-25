@@ -44,7 +44,7 @@ from streamlink_cli.output import FileOutput, HTTPOutput, PlayerOutput, S3Output
 from streamlink_cli.output.s3 import S3UploadError
 from streamlink_cli.show_matchers import show_matchers
 from streamlink_cli.streamrunner import StreamRunner
-from streamlink_cli.utils import Formatter, datetime
+from streamlink_cli.utils import Formatter, datetime, find_default_player
 from streamlink_cli.utils.versioncheck import check_version
 
 
@@ -140,8 +140,6 @@ def create_output(formatter: Formatter) -> FileOutput | PlayerOutput | S3Output:
             raise StreamlinkCLIError("The --record-s3 argument is incompatible with -O/--stdout")
         if args.record or args.record_and_pipe:
             raise StreamlinkCLIError("The --record-s3 argument is incompatible with -r/--record and -R/--record-and-pipe")
-        if args.player:
-            raise StreamlinkCLIError("The --record-s3 argument is incompatible with --player")
 
         try:
             access_key, secret_key, region, endpoint = S3Output.resolve_credentials(
@@ -195,7 +193,18 @@ def create_output(formatter: Formatter) -> FileOutput | PlayerOutput | S3Output:
         filename = check_file_output(formatter.path(args.record_and_pipe, args.fs_safe_rules), args.skip, args.force)
         return FileOutput(fd=stdout, record=FileOutput(filename=filename))
 
-    elif args.player:
+    else:
+        # Use explicitly-set --player or fall back to auto-discovered default (VLC)
+        player_path = args.player or find_default_player()
+
+        if not player_path:
+            raise StreamlinkCLIError(
+                "The default player (VLC) does not seem to be installed."
+                + " You must specify the path to a player executable with --player,"
+                + " a file path to save the stream with --output,"
+                + " or pipe the stream to another program with --stdout.",
+            )
+
         http = namedpipe = record = None
 
         if args.player_fifo:
@@ -213,10 +222,10 @@ def create_output(formatter: Formatter) -> FileOutput | PlayerOutput | S3Output:
                 filename = check_file_output(formatter.path(args.record, args.fs_safe_rules), args.skip, args.force)
                 record = FileOutput(filename=filename)
 
-        log.info(f"Starting player: {args.player}")
+        log.info(f"Starting player: {player_path}")
 
         return PlayerOutput(
-            path=args.player,
+            path=player_path,
             args=args.player_args,
             env=args.player_env,
             quiet=not args.player_verbose,
@@ -226,13 +235,6 @@ def create_output(formatter: Formatter) -> FileOutput | PlayerOutput | S3Output:
             record=record,
             title=formatter.title(args.title, defaults=DEFAULT_STREAM_METADATA) if args.title else args.url,
         )
-
-    raise StreamlinkCLIError(
-        "The default player (VLC) does not seem to be installed."
-        + " You must specify the path to a player executable with --player,"
-        + " a file path to save the stream with --output,"
-        + " or pipe the stream to another program with --stdout.",
-    )
 
 
 def create_http_server(host: str | None = None, port: int = 0) -> HTTPOutput:

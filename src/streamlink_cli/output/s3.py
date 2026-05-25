@@ -129,13 +129,22 @@ class S3Output(Output):
         except Exception as exc:
             raise S3UploadError(f"Failed to create S3 client: {exc}") from exc
 
-        # Collect plugin metadata to attach to the object
+        # Collect plugin metadata to attach to the object.
+        # S3 metadata values must be ASCII; non-ASCII characters (e.g. emoji in
+        # stream titles) are percent-encoded (UTF-8 bytes → %XX) so no information
+        # is silently dropped while remaining compatible with botocore's validation.
+        from urllib.parse import quote as _quote  # already in stdlib, safe to import here
+
         extra_args: dict = {}
         metadata: dict[str, str] = {}
         for token in ("author", "title", "category"):
             val = self._formatter._get_value(token, None, {})  # noqa: SLF001
             if val:
-                metadata[token] = str(val)
+                raw = str(val)
+                # quote() percent-encodes all non-ASCII (and control) bytes; the
+                # safe="" arg means only unreserved RFC3986 chars are left as-is.
+                safe_val = _quote(raw, safe=" !#$&'()*+,/:;=?@[]~-._")
+                metadata[token] = safe_val
         if metadata:
             extra_args["Metadata"] = metadata
 

@@ -343,6 +343,41 @@ class TestMultipartUpload:
             assert meta.get("title") == "My Stream"
             assert meta.get("category") == "Gaming"
 
+    def test_metadata_non_ascii_percent_encoded(self):
+        """Non-ASCII chars in metadata (e.g. emoji in stream title) are percent-encoded."""
+        pytest.importorskip("moto")
+        from moto import mock_aws
+
+        emoji_title = "stream title with emoji \U0001f4da and slashes/in it"
+        fmt = _make_formatter({"title": lambda: emoji_title})
+
+        with mock_aws():
+            import boto3 as real_boto3
+            s3 = real_boto3.client("s3", region_name="us-east-1")
+            self._create_bucket(s3)
+
+            output = _make_output(
+                uri_template="s3://testbucket/stream.mkv",
+                formatter=fmt,
+                access_key="testing",
+                secret_key="testing",
+                region="us-east-1",
+                endpoint=None,
+                part_size=S3_MIN_PART_SIZE,
+            )
+            # Must not raise due to non-ASCII in metadata
+            output.open()
+            output.write(b"x" * 100)
+            output.close()
+
+            head = s3.head_object(Bucket="testbucket", Key="stream.mkv")
+            meta = head.get("Metadata", {})
+            stored_title = meta.get("title", "")
+            # The stored value must be ASCII-safe
+            assert stored_title.isascii(), f"Non-ASCII in stored metadata: {stored_title!r}"
+            # The emoji bytes should be percent-encoded, not silently dropped
+            assert "%" in stored_title, f"Expected percent-encoding, got: {stored_title!r}"
+
     def test_abort_on_write_failure(self):
         """If UploadPart fails, _close() aborts and re-raises."""
         pytest.importorskip("moto")

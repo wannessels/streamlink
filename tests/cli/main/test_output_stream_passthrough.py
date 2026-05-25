@@ -27,7 +27,7 @@ def session(session: Streamlink):
     indirect=["argv"],
 )
 def test_no_player(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], argv: list):
-    monkeypatch.setattr("streamlink_cli.argparser.find_default_player", lambda *_, **__: None)
+    monkeypatch.setattr("streamlink_cli.main.find_default_player", lambda *_, **__: None)
 
     with pytest.raises(SystemExit) as exc_info:
         streamlink_cli.main.main()

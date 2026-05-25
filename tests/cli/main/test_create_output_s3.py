@@ -250,3 +250,29 @@ def test_s3_missing_credentials(formatter: Formatter, argv: list, match: str):
 def test_s3_incompatible_options(formatter: Formatter, argv: list, errmsg: str):
     with pytest.raises(StreamlinkCLIError, match=errmsg):
         create_output(formatter)
+
+
+# ---------------------------------------------------------------------------
+# --record-s3 with a configured player: S3 wins, player is silently skipped
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        pytest.param(
+            [
+                "--record-s3=s3://b/k.mkv",
+                "--s3-access-key=AK",
+                "--s3-secret-key=SK",
+                "--s3-region=us-east-1",
+                "--player=/usr/bin/mpv",
+            ],
+            id="record-s3-with-player",
+        ),
+    ],
+    indirect=["argv"],
+)
+def test_s3_player_is_silently_skipped(formatter: Formatter, argv: list):
+    """--record-s3 takes priority; a configured --player must not raise an error."""
+    output = create_output(formatter)
+    assert isinstance(output, S3Output)
